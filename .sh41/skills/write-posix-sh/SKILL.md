@@ -63,7 +63,6 @@ When editing this skill, use these terms consistently.
 | setting          | `_MAX_COUNT`                           | A top-level variable a flag sets once      | global, knob, config knob               |
 | primitive        | `_is`                                  | A function without the script's nouns      | helper, util, domain-agnostic primitive |
 | domain primitive | `_is_acme_api_alive`                   | A function with the script's nouns         | domain-specific primitive               |
-| elevate          | `_ping_acme_api` -> `_http_ping <url>` | Move a domain primitive up into `bin/lib/` | move, promote, extract                  |
 | status           | `$?` after `grep` or a pipe            | What anything the script runs gives back   | exit code, return value                 |
 | exit code        | `exit 2`, under `EXIT CODES`           | What the script itself ends with           | status, return code                     |
 
@@ -75,7 +74,7 @@ When editing this skill, use these terms consistently.
 
 <!-- sh41:
 Shell forms of the 03.coding rules 4 (the verb by what it returns),
-10 (elevate on a second use) and 11 (naming conventions).
+10 (place by concern), 11 (naming conventions) and 12 (the primitive first).
 Kept so the skill works alone
 -->
 
@@ -219,10 +218,9 @@ set -eu
 - Source each lib file after the files its Needs line names, eg. `log.sh` before
   `os.sh`
   - A file of `bin/lib/` never sources another
-- Write a new primitive in the script
-- When a second script needs it, elevate it to the file of its topic in
-  `bin/lib/`
-  - Remove the domain from its name, eg. `_ping_acme_api` -> `_http_ping <url>`
+- Write a new primitive in the file of its topic in `bin/lib/`, eg.
+  `_http_ping <url>` in `network.sh`
+  - Keep the domain in the script, eg. `_ping_acme_api` calls `_http_ping`
   - Start its variable prefix with `lib_`, eg. `lib_hp_status`, to avoid
     collisions with the variables of a script that sources it
 - `bin/cli/fancy-log` is the command form of `_log`, for a shell that does not
