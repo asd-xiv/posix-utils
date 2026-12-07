@@ -1,0 +1,73 @@
+#!/bin/sh
+
+# shellcheck disable=SC2329 # the harness calls before_each, prepare and actual
+SCRIPT_DIR=$(dirname "$(realpath "$0")")
+. "$SCRIPT_DIR/../../../../tools/test-lib.sh"
+
+PROGRAM="$SCRIPT_DIR/../t212.d/to_returns.jq"
+
+# returns <rows>
+# Print what to_returns.jq makes of <rows>, a JSON array as sqlite3 -json
+# prints the returns query, on one line
+returns() {
+  printf '%s' "$1" | jq -c -L "$SCRIPT_DIR/../../../lib" -f "$PROGRAM"
+}
+
+_describe "t212.d/to_returns.jq :: to_returns :: valid"
+
+_test 'given [a buy of 100 and a value of 110 a year later] should [print xirr_pct 10]'
+actual() {
+  returns '[{"ticker":"KO_US_EQ","value":110,"flows":"[[2460000.5,-100.0]]","valued_on":2460365.5}]'
+}
+_expect equal actual.stdout '[{"ticker":"KO_US_EQ","value":110,"xirr_pct":10}]'
+
+# -100 + 5 / 1.05 + 105 / 1.05^2 = 0
+_test 'given [a buy, a dividend a year later and a sale two years later] should [print xirr_pct 5]'
+actual() {
+  returns '[{"ticker":"KO_US_EQ","value":0,"flows":"[[2460000.5,-100.0],[2460365.5,5.0],[2460730.5,105.0]]","valued_on":2461000.5}]'
+}
+_expect equal actual.stdout '[{"ticker":"KO_US_EQ","value":0,"xirr_pct":5}]'
+
+_test 'given [flows out of date order] should [solve as if sorted]'
+actual() {
+  returns '[{"ticker":"KO_US_EQ","value":0,"flows":"[[2460730.5,105.0],[2460000.5,-100.0],[2460365.5,5.0]]","valued_on":2461000.5}]'
+}
+_expect equal actual.stdout '[{"ticker":"KO_US_EQ","value":0,"xirr_pct":5}]'
+
+_describe "t212.d/to_returns.jq :: to_returns :: edge"
+
+# With v = 1 / (1 + rate): -160 + 280v - 100v^2 = -100 (v - 0.8) (v - 2), so
+# 25% and -50% both fit. The npv is negative at both ends of the range
+_test 'given [flows that two rates fit, 25% and -50%] should [print the one nearest 0]'
+actual() {
+  returns '[{"ticker":"SPCE_US_EQ","value":0,"flows":"[[2460000.5,-160.0],[2460365.5,280.0],[2460730.5,-100.0]]","valued_on":2461000.5}]'
+}
+_expect equal actual.stdout '[{"ticker":"SPCE_US_EQ","value":0,"xirr_pct":25}]'
+
+_test 'given [a sale with no buy, as after a spin-off] should [print xirr_pct null]'
+actual() {
+  returns '[{"ticker":"SOLV_US_EQ","value":0,"flows":"[[2460000.5,20.0]]","valued_on":2460365.5}]'
+}
+_expect equal actual.stdout '[{"ticker":"SOLV_US_EQ","value":0,"xirr_pct":null}]'
+
+_test 'given [a buy and a sale on the same day] should [print xirr_pct null]'
+actual() {
+  returns '[{"ticker":"KO_US_EQ","value":0,"flows":"[[2460000.5,-100.0],[2460000.5,101.0]]","valued_on":2460365.5}]'
+}
+_expect equal actual.stdout '[{"ticker":"KO_US_EQ","value":0,"xirr_pct":null}]'
+
+_test 'given [a position with no flows, as shares moved in] should [print xirr_pct null]'
+actual() {
+  returns '[{"ticker":"GRAL_US_EQ","value":10,"flows":null,"valued_on":2460365.5}]'
+}
+_expect equal actual.stdout '[{"ticker":"GRAL_US_EQ","value":10,"xirr_pct":null}]'
+
+_test 'given [the float noise of sqlite3 -json] should [round USD to 2 decimals, shares to 6]'
+actual() {
+  returns '[{"ticker":"KO_US_EQ","shares_bought":1.1234567891,"paid":779.0599999999999,"value":0,"flows":"[[2460000.5,20.0]]","valued_on":2460365.5}]'
+}
+_expect equal actual.stdout '[{"ticker":"KO_US_EQ","shares_bought":1.123457,"paid":779.06,"value":0,"xirr_pct":null}]'
+
+_test 'given [no rows] should [print an empty array]'
+actual() { returns '[]'; }
+_expect equal actual.stdout '[]'

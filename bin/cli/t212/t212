@@ -25,6 +25,7 @@ set -eu
 #     pies          Print every pie, or the pie <id> with its instruments
 #     sync          Copy the history of the account into its database
 #     sql           Query the database of the account
+#     returns       Print the total return of each ticker, over its lifetime
 #
 #   The API allows each endpoint a few calls per period. On HTTP 429, t212
 #   waits until the API allows the next call, then calls again, up to 3

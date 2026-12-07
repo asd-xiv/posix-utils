@@ -47,6 +47,16 @@ actual() {
 }
 _expect equal actual.stdout '1'
 
+_describe "t212.d/db/migrations :: orders :: valid"
+
+_test 'given [one fill of a partly filled order] should [derive the shares of the fill apart from those of the order]'
+actual() {
+  db "INSERT INTO orders (raw) VALUES
+      ('{\"order\":{\"id\":7,\"filledQuantity\":3.0},\"fill\":{\"id\":71,\"quantity\":-1.25}}');
+    SELECT filled_quantity, fill_quantity FROM orders;"
+}
+_expect equal actual.stdout '3.0|-1.25'
+
 _describe "t212.d/db/migrations :: orders :: edge"
 
 _test 'given [an order filled in two trades, and a cancelled order, inserted twice] should [keep one row per fill and one for the cancelled order]'
@@ -95,6 +105,17 @@ actual() {
     SELECT sync_id, fetched_at, total_value, cash, invested_value, invested_cost, realized_pl, unrealized_pl FROM summaries;"
 }
 _expect equal actual.stdout '1|2026-11-08T10:00:02Z|1092.0|42.0|1050.0|556.0|10.0|494.0'
+
+_describe "t212.d/db/views.sql :: latest_summary :: valid"
+
+_test 'given [two syncs] should [list the summary of the newest only]'
+actual() {
+  db "INSERT INTO syncs (id, started_at) VALUES (1, 'x'), (2, 'x');
+    INSERT INTO summaries (sync_id, fetched_at, raw) VALUES
+      (1, '2026-01-01T00:00:00Z', '{}'), (2, '2026-01-02T00:00:00Z', '{}');
+    SELECT sync_id, fetched_at FROM latest_summary;"
+}
+_expect equal actual.stdout '2|2026-01-02T00:00:00Z'
 
 _describe "t212.d/db/views.sql :: latest_positions :: valid"
 
@@ -164,3 +185,97 @@ actual() {
 }
 _expect equal actual.stdout '2024|3.75|1.0|0.0
 2025|0.0|0.0|-0.3'
+
+# fill <order-id> <ticker> <side> <quantity> <net-value> <filled-at>
+# Print one fill as the history of orders gives it. A sale has a negative
+# <quantity>, and <net-value> is positive on both sides
+fill() {
+  printf '{"order":{"id":%s,"ticker":"%s","side":"%s","status":"FILLED"},"fill":{"id":1,"quantity":%s,"filledAt":"%s","walletImpact":{"netValue":%s}}}' \
+    "$1" "$2" "$3" "$4" "$6" "$5"
+}
+
+# dividend <reference> <ticker> <amount> <paid-on>
+# Print one dividend as the history of dividends gives it
+dividend() {
+  printf '{"reference":"%s","ticker":"%s","amount":%s,"paidOn":"%s"}' \
+    "$1" "$2" "$3" "$4"
+}
+
+# position <ticker> <quantity> <value>
+# Print one position as the positions answer gives it
+position() {
+  printf '{"instrument":{"ticker":"%s"},"quantity":%s,"walletImpact":{"currentValue":%s}}' \
+    "$1" "$2" "$3"
+}
+
+_describe "t212.d/db/views.sql :: ticker_flows :: valid"
+
+_test 'given [a buy, a dividend and a sale] should [list each with its USD, negative for the buy]'
+actual() {
+  db "INSERT INTO orders (raw) VALUES
+      ('$(fill 1 KO_US_EQ BUY 2.5 100 2024-01-01T10:00:00.000Z)'),
+      ('$(fill 2 KO_US_EQ SELL -1.5 70 2025-01-01T10:00:00.000Z)');
+    INSERT INTO dividends (raw) VALUES
+      ('$(dividend v1 KO_US_EQ 1.5 2024-06-01T10:00:00.000+02:00)');
+    SELECT ticker, kind, shares, usd FROM ticker_flows ORDER BY at;"
+}
+_expect equal actual.stdout 'KO_US_EQ|BUY|2.5|-100.0
+KO_US_EQ|DIVIDEND||1.5
+KO_US_EQ|SELL|-1.5|70.0'
+
+_describe "t212.d/db/views.sql :: ticker_flows :: edge"
+
+_test 'given [a cancelled order, which has no fill] should [leave it out]'
+actual() {
+  db "INSERT INTO orders (raw) VALUES
+      ('{\"order\":{\"id\":1,\"ticker\":\"KO_US_EQ\",\"side\":\"BUY\",\"status\":\"CANCELLED\"},\"fill\":null}');
+    SELECT count(*) FROM ticker_flows;"
+}
+_expect equal actual.stdout '0'
+
+_describe "t212.d/db/views.sql :: returns :: valid"
+
+# Paid 100 + 60, received 70, dividends 1.5, value 150: the return is 61.5,
+# 38.44% of 160
+_test 'given [two buys, a sale, a dividend and a snapshot] should [sum each and the return]'
+actual() {
+  db "INSERT INTO orders (raw) VALUES
+      ('$(fill 1 KO_US_EQ BUY 2.5 100 2024-01-01T10:00:00.000Z)'),
+      ('$(fill 2 KO_US_EQ BUY 0.5 60 2024-03-01T10:00:00.000Z)'),
+      ('$(fill 3 KO_US_EQ SELL -1.0 70 2025-01-01T10:00:00.000Z)');
+    INSERT INTO dividends (raw) VALUES
+      ('$(dividend v1 KO_US_EQ 1.5 2024-06-01T10:00:00.000+02:00)');
+    INSERT INTO syncs (id, started_at) VALUES (1, 'x');
+    INSERT INTO summaries (sync_id, fetched_at, raw) VALUES (1, 'x', '{}');
+    INSERT INTO positions (sync_id, fetched_at, raw) VALUES
+      (1, 'x', '$(position KO_US_EQ 2.0 150)');
+    SELECT ticker, first_bought_on, buys, shares_bought, paid, sells,
+      shares_sold, received, dividends, shares_held, value, return_usd,
+      return_pct
+    FROM returns;"
+}
+_expect equal actual.stdout 'KO_US_EQ|2024-01-01|2|3.0|160.0|1|1.0|70.0|1.5|2.0|150.0|61.5|38.44'
+
+_describe "t212.d/db/views.sql :: returns :: edge"
+
+_test 'given [a sale with no buy, as after a spin-off] should [list paid 0 and no return_pct]'
+actual() {
+  db "INSERT INTO orders (raw) VALUES
+      ('$(fill 1 SOLV_US_EQ SELL -0.5 20 2024-05-01T10:00:00.000Z)');
+    SELECT ticker, paid, received, shares_held, value, return_usd,
+      coalesce(return_pct, 'null')
+    FROM returns;"
+}
+_expect equal actual.stdout 'SOLV_US_EQ|0.0|20.0|0.0|0.0|20.0|null'
+
+_test 'given [a position with no order, as shares moved in] should [list it]'
+actual() {
+  db "INSERT INTO syncs (id, started_at) VALUES (1, 'x');
+    INSERT INTO summaries (sync_id, fetched_at, raw) VALUES (1, 'x', '{}');
+    INSERT INTO positions (sync_id, fetched_at, raw) VALUES
+      (1, 'x', '$(position GRAL_US_EQ 1.0 10)');
+    SELECT ticker, buys, paid, shares_held, value, return_usd,
+      coalesce(return_pct, 'null')
+    FROM returns;"
+}
+_expect equal actual.stdout 'GRAL_US_EQ|0|0.0|1.0|10.0|10.0|null'

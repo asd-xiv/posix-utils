@@ -29,7 +29,7 @@ actual() {
     SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name;"
 }
 _expect equal actual.exit 0
-_expect equal actual.stdout '5
+_expect equal actual.stdout '6
 cursors
 dividends
 orders
@@ -67,7 +67,7 @@ actual() {
     SELECT count(*) FROM sqlite_schema WHERE name = 'sync';"
 }
 _expect equal actual.exit 0
-_expect equal actual.stdout '5
+_expect equal actual.stdout '6
 old|-
 transactions|1|-
 0

@@ -1,0 +1,113 @@
+#!/bin/sh
+
+set -eu
+
+# NAME
+#   t212 returns - Print the total return of each ticker, over its lifetime
+#
+# SYNOPSIS
+#   t212 [--live] returns [ticker]
+#
+# DESCRIPTION
+#   Reads the database "t212 sync" fills, and prints one JSON object per
+#   ticker the account ever held, open or closed, as one JSON array, highest
+#   return_usd first. Needs no API key. Each object has these fields:
+#
+#     ticker            The Trading 212 ticker, eg. KO_US_EQ
+#     first_bought_on   The day of the first buy
+#     buys, sells       The number of fills on each side
+#     shares_bought     The shares of every buy
+#     paid              The USD of every buy, fees included
+#     shares_sold       The shares of every sale
+#     received          The USD of every sale, fees deducted
+#     dividends         The USD of every dividend, after tax
+#     shares_held       The shares in the newest snapshot
+#     value             Their USD value in the newest snapshot
+#     return_usd        received + dividends + value - paid
+#     return_pct        return_usd against paid, in %
+#     xirr_pct          The money-weighted return per year, in %: the
+#                       yearly rate at which every buy, sale and dividend,
+#                       and the value, sum to 0
+#
+#   The orders keep no split or spin-off. For a ticker that had one,
+#   shares_bought - shares_sold differs from shares_held, but each USD field
+#   still holds. A spin-off, eg. SOLV from MMM, is a ticker of its own, with
+#   paid 0 and no return_pct.
+#
+#   xirr_pct is null when no rate from -99.99% to 100,000% a year fits, eg.
+#   for a spin-off, which has no buy, or for a trade closed within days.
+#   When more than one rate fits, eg. after a quick sale above the first buy,
+#   then a loss, xirr_pct is the one nearest 0.
+#
+# ARGUMENTS
+#   ticker   Only the ticker <ticker>, eg. KO_US_EQ
+#
+# ENVIRONMENT
+#   XDG_DATA_HOME   Parent of the databases (default: ~/.local/share)
+#
+# EXAMPLE
+#   t212 --live returns
+#   t212 --live returns MMM_US_EQ
+#   t212 --live returns | jq 'map(select(.shares_held > 0))'
+#
+# EXIT CODES
+#   3   No database, or no snapshot: run "t212 sync" first. Or jq could
+#       not compute the returns
+#
+# SEE ALSO
+#   jq, sqlite3 3.38 or newer
+
+# t212 runs this file by its path, and exports LOG_NAMESPACE, LOG_LEVEL and
+# _T212_ACCOUNT
+_SCRIPT_DIR=$(dirname "$(realpath "$0")")
+. "$_SCRIPT_DIR/../../../lib/log.sh"
+. "$_SCRIPT_DIR/../../../lib/validation.sh"
+. "$_SCRIPT_DIR/../../../lib/guard.sh"
+. "$_SCRIPT_DIR/../../../lib/help.sh"
+. "$_SCRIPT_DIR/../../../lib/os.sh"
+. "$_SCRIPT_DIR/../../../lib/text.sh"
+. "$_SCRIPT_DIR/lib.sh"
+
+_parse_args "$0" 1 "$@"
+if [ -n "$_POSITIONAL" ] && ! _is_ticker "$_POSITIONAL"; then
+  _fail 2 -v ticker "$_POSITIONAL" "Not a ticker"
+fi
+
+_require_cmd jq sqlite3
+
+_DB_FILE=$(_get_db_file "$(_get_account)")
+_guard_db_file "$_DB_FILE"
+
+# sync creates the views on each run, so a database from before a view
+# existed lacks it until the next sync
+_VALUED_AT=$(_run_sql "$_DB_FILE" "SELECT fetched_at FROM latest_summary" \
+  -readonly) || _fail 3 "Could not read the snapshot, run t212 sync first"
+[ -n "$_VALUED_AT" ] || _fail 3 "No snapshot, run t212 sync first"
+_info -v valued_at "$_VALUED_AT" "Values from the newest snapshot"
+
+_TEMP_DIR=$(_create_temp_dir t212)
+_delete_on_exit "$_TEMP_DIR"
+
+_WHERE=""
+if [ -n "$_POSITIONAL" ]; then
+  _WHERE="WHERE ticker = $(_quote_sql "$_POSITIONAL")"
+fi
+
+_run_sql_json "$_DB_FILE" "SELECT returns.*, flows,
+    (SELECT julianday(fetched_at) FROM latest_summary) AS valued_on
+  FROM returns
+  LEFT JOIN (
+    SELECT ticker, json_group_array(json_array(julianday(at), usd)) AS flows
+    FROM ticker_flows
+    GROUP BY ticker
+  ) USING (ticker)
+  $_WHERE
+  ORDER BY return_usd DESC" "$_TEMP_DIR/rows" -readonly \
+  || _fail 3 "Could not read the returns, run t212 sync first"
+
+jq -L "$_SCRIPT_DIR/../../../lib" -f "$_SCRIPT_DIR/to_returns.jq" \
+  -- "$_TEMP_DIR/rows" >"$_TEMP_DIR/body" \
+  || _fail 3 "Could not compute the returns"
+_print_json "$_TEMP_DIR/body"
+
+exit 0

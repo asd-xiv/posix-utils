@@ -225,6 +225,16 @@ _get_db_file() {
   printf '%s/t212/%s.db\n' "${XDG_DATA_HOME:-$HOME/.local/share}" "$1"
 }
 
+# _guard_db_file <db-file>
+#
+# End the script unless <db-file> exists. sync creates it.
+#
+# EXIT
+#   3   No <db-file>
+_guard_db_file() {
+  [ -f "$1" ] || _fail 3 -v db "$1" "No database, run t212 sync first"
+}
+
 # _run_sql <db-file> <sql> [sqlite3-flag...]
 #
 # Run <sql> on <db-file> with sqlite3, print what it selects. Pass <sql> on
@@ -241,6 +251,23 @@ _run_sql() {
 
   printf 'PRAGMA foreign_keys = ON;\n%s\n' "$rs_sql" \
     | sqlite3 -bail -batch "$@" "$rs_db_file"
+}
+
+# _run_sql_json <db-file> <sql> <out-file> [sqlite3-flag...]
+#
+# Write the rows <sql> selects from <db-file> to <out-file>, as one JSON
+# array. Write [] for no rows, since sqlite3 -json prints nothing then.
+#
+# RETURNS
+#   other   The status of sqlite3. The caller picks the exit code
+_run_sql_json() {
+  rsj_db_file="$1"
+  rsj_sql="$2"
+  rsj_out_file="$3"
+  shift 3
+
+  _run_sql "$rsj_db_file" "$rsj_sql" -json "$@" >"$rsj_out_file" || return
+  [ -s "$rsj_out_file" ] || printf '[]' >"$rsj_out_file"
 }
 
 # ╭───

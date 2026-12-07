@@ -23,7 +23,9 @@ set -eu
 #   other columns from raw, except sync_id and fetched_at.
 #   The view latest_positions has the positions of the newest snapshot. The
 #   views flows and income sum per year, in USD: the money in and out, and
-#   the dividends, interest and fees. Print the schema with:
+#   the dividends, interest and fees. The view ticker_flows has one row per
+#   buy, sale or dividend, and the view returns sums them per ticker, for
+#   "t212 returns". Print the schema with:
 #   t212 sql "SELECT sql FROM sqlite_schema"
 #
 # ARGUMENTS
@@ -60,19 +62,16 @@ _parse_args "$0" 1 "$@"
 _require_cmd jq sqlite3
 
 _DB_FILE=$(_get_db_file "$(_get_account)")
-[ -f "$_DB_FILE" ] \
-  || _fail 3 -v db "$_DB_FILE" "No database, run t212 sync first"
+_guard_db_file "$_DB_FILE"
 
 _TEMP_DIR=$(_create_temp_dir t212)
 _delete_on_exit "$_TEMP_DIR"
 
 # -safe turns off the dot-commands and functions that reach the shell or a
 # file, eg. .shell and readfile(). -readonly keeps the database as is
-_run_sql "$_DB_FILE" "$_POSITIONAL" -readonly -safe -json >"$_TEMP_DIR/body" \
+_run_sql_json "$_DB_FILE" "$_POSITIONAL" "$_TEMP_DIR/body" -readonly -safe \
   || _fail 2 "sqlite3 rejected the query"
 
-# sqlite3 -json prints nothing for no rows
-[ -s "$_TEMP_DIR/body" ] || printf '[]' >"$_TEMP_DIR/body"
 _print_json "$_TEMP_DIR/body"
 
 exit 0
