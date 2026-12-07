@@ -9,7 +9,7 @@
 #   Yahoo has no official API, so this file is the first to fail when Yahoo
 #   changes its answer.
 #
-#   Makes 4 calls. Skips itself in CI, where Yahoo often refuses a runner.
+#   Makes 6 calls. Skips itself in CI, where Yahoo often refuses a runner.
 
 # shellcheck disable=SC2329 # the harness calls before_each, prepare and actual
 SCRIPT_DIR=$(dirname "$(realpath "$0")")
@@ -44,6 +44,26 @@ actual() {
 }
 _expect equal actual.stdout '200
 true'
+
+_test 'given [the fundamentals of KO] should [answer each series to_signals.jq reads, with dates and numbers]'
+actual() {
+  _fetch_fundamentals KO body
+  jq '[.timeseries.result[] | .meta.type[0] as $type | .[$type] // []
+    | length > 0 and all(.[]; (.asOfDate | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
+      and (.reportedValue.raw | type == "number"))]
+    | length == 8 and all' body
+}
+_expect equal actual.stdout 'true'
+
+_test 'given [the fundamentals of a fund, SPY] should [answer each series empty]'
+actual() {
+  _fetch_fundamentals SPY body
+  jq '[.timeseries.result[] | .meta.type[0] as $type | .[$type] // [] | length]
+    | unique' body
+}
+_expect equal actual.stdout '[
+  0
+]'
 
 _describe "get-trading-signals.t/sandbox.sh :: curl :: invalid"
 

@@ -1,0 +1,37 @@
+#!/bin/sh
+
+# shellcheck disable=SC2329 # the harness calls prepare and actual
+SCRIPT_DIR=$(dirname "$(realpath "$0")")
+. "$SCRIPT_DIR/../../../tools/test-lib.sh"
+
+# round <places> <json>
+# Print what round_to(<places>) of round.jq makes of <json>
+round() {
+  printf '%s' "$2" \
+    | jq -c -L "$SCRIPT_DIR/.." --argjson places "$1" \
+      'include "round"; round_to($places)'
+}
+
+_describe "lib/round.jq :: round_to :: valid"
+
+_test 'given [779.0599999999999 and 2 places] should [print 779.06]'
+actual() { round 2 779.0599999999999; }
+_expect equal actual.stdout '779.06'
+
+_test 'given [1.1234567891 and 6 places] should [print 1.123457]'
+actual() { round 6 1.1234567891; }
+_expect equal actual.stdout '1.123457'
+
+_test 'given [-1.006 and 2 places] should [round away from 0, to -1.01]'
+actual() { round 2 -1.006; }
+_expect equal actual.stdout '-1.01'
+
+_describe "lib/round.jq :: round_to :: edge"
+
+_test 'given [null] should [print null]'
+actual() { round 2 null; }
+_expect equal actual.stdout 'null'
+
+_test 'given [an integer] should [print it as is]'
+actual() { round 2 42; }
+_expect equal actual.stdout '42'

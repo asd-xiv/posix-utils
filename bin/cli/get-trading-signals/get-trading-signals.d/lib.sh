@@ -102,3 +102,29 @@ _fetch_chart() {
       ;;
   esac
 }
+
+# _fetch_fundamentals <symbol> <body-file>
+#
+# Write the quarterly reports and the forward P/E of <symbol> to <body-file>:
+# the fundamentals answer of Yahoo. Yahoo keeps the last 5 quarters. A fund
+# has no reports, so each of its series is empty.
+#
+# EXIT
+#   3   curl failed
+#   4   Yahoo refused the call, or answered with no fundamentals
+_fetch_fundamentals() {
+  # Yahoo answers empty series without a period, or with a period that ends
+  # in the future. 2 years cover the 5 quarters it keeps
+  ff_now=$(jq -n 'now | floor')
+  ff_http_status=$(_call_yahoo \
+    "https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/$1?type=quarterlyDilutedEPS,quarterlyTotalRevenue,quarterlyNetIncome,quarterlyFreeCashFlow,quarterlyDilutedAverageShares,quarterlyTotalDebt,quarterlyStockholdersEquity,trailingForwardPeRatio&period1=$((ff_now - 2 * 366 * 86400))&period2=$ff_now" \
+    "$2")
+
+  if [ "$ff_http_status" != "200" ]; then
+    _fail 4 -v symbol "$1" -v http_status "$ff_http_status" \
+      "Yahoo refused the call"
+  fi
+
+  jq -e '.timeseries.result | arrays' -- "$2" >/dev/null 2>&1 \
+    || _fail 4 -v symbol "$1" "Yahoo answered with no fundamentals"
+}

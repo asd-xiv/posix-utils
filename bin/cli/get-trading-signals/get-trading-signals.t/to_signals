@@ -7,18 +7,32 @@ SCRIPT_DIR=$(dirname "$(realpath "$0")")
 
 PROGRAM="$SCRIPT_DIR/../get-trading-signals.d/to_signals.jq"
 
-# signals <chart-file>
-# Print the signals of <chart-file>, with KO as the input.
-signals() { jq -c --arg input KO -f "$PROGRAM" -- "$1"; }
+# signals <chart-file> [<type>=<value>,<value>...]...
+# Print the signals of <chart-file> and of the fundamentals to_fundamentals
+# builds from [<type>=...], with KO as the input.
+signals() {
+  s_chart_file=$1
+  shift
+  to_fundamentals "$@" >fundamentals
+  jq -c --arg input KO --slurpfile fundamentals fundamentals \
+    -L "$SCRIPT_DIR/../../../lib" -f "$PROGRAM" -- "$s_chart_file"
+}
 
 _describe "get-trading-signals.d/to_signals.jq :: to_signals :: valid"
 
 # 250 closes from 1 to 250. ma_50 is the mean of 201..250, ma_200 of 51..250,
-# momentum compares close 229, 21 closes before the last, with close 1
-_test 'given [a year of rising closes and two dividends] should [print each signal]'
+# momentum compares close 229, 21 closes before the last, with close 1.
+# The last 4 quarters: EPS 10, revenue 450, net income 45, free cash flow 20.
+# 8 shares at 250 make a market value of 2000
+_test 'given [a year of rising closes, two dividends and 5 quarters] should [print each signal]'
 prepare() { to_chart KO 250 260 1 250 0.5 0.5 >chart; }
-actual() { signals chart; }
-_expect equal actual.stdout '{"input":"KO","symbol":"KO","price":250,"high_52w":260,"vs_high_pct":-3.85,"ma_50":225.5,"ma_200":150.5,"vs_ma_200_pct":66.11,"is_trend_up":true,"momentum_pct":22800,"dividends_12m":1,"yield_pct":0.4}'
+actual() {
+  signals chart quarterlyDilutedEPS=1,2,2,2,4 trailingForwardPeRatio=20 \
+    quarterlyTotalRevenue=100,100,100,100,150 quarterlyNetIncome=10,10,10,10,15 \
+    quarterlyTotalDebt=50 quarterlyStockholdersEquity=100 \
+    quarterlyFreeCashFlow=5,5,5,5 quarterlyDilutedAverageShares=8
+}
+_expect equal actual.stdout '{"input":"KO","symbol":"KO","price":250,"high_52w":260,"vs_high_pct":-3.85,"ma_50":225.5,"ma_200":150.5,"vs_ma_200_pct":66.11,"is_trend_up":true,"momentum_pct":22800,"dividends_12m":1,"yield_pct":0.4,"pe_ttm":25,"pe_forward":20,"revenue_growth_pct":50,"net_margin_pct":10,"debt_to_equity":0.5,"fcf_yield_pct":1,"payout_pct":10,"reported_at":"2026-06-30"}'
 
 _describe "get-trading-signals.d/to_signals.jq :: to_signals :: edge"
 
@@ -43,3 +57,45 @@ prepare() {
 }
 actual() { signals chart | jq -c '{ma_50}'; }
 _expect equal actual.stdout '{"ma_50":225.5}'
+
+_test 'given [3 quarters] should [print a null for each sum of 4 quarters and for the revenue growth]'
+prepare() { to_chart KO 250 260 1 250 0.5 0.5 >chart; }
+actual() {
+  signals chart quarterlyDilutedEPS=2,2,2 quarterlyTotalRevenue=100,100,100 \
+    quarterlyNetIncome=10,10,10 quarterlyFreeCashFlow=5,5,5 \
+    quarterlyDilutedAverageShares=8 \
+    | jq -c '{pe_ttm, revenue_growth_pct, net_margin_pct, fcf_yield_pct, payout_pct}'
+}
+_expect equal actual.stdout '{"pe_ttm":null,"revenue_growth_pct":null,"net_margin_pct":null,"fcf_yield_pct":null,"payout_pct":null}'
+
+_test 'given [a quarter Yahoo misses among the last 4] should [print a null net margin]'
+prepare() { to_chart KO 250 260 1 250 >chart; }
+actual() {
+  signals chart quarterlyTotalRevenue=100,100,100,100,100 \
+    quarterlyNetIncome=10,10,-,10,10 | jq -c '{net_margin_pct}'
+}
+_expect equal actual.stdout '{"net_margin_pct":null}'
+
+_test 'given [a loss over the last 4 quarters] should [print a null P/E and payout]'
+prepare() { to_chart KO 250 260 1 250 0.5 0.5 >chart; }
+actual() {
+  signals chart quarterlyDilutedEPS=1,-2,-2,-1 | jq -c '{pe_ttm, payout_pct}'
+}
+_expect equal actual.stdout '{"pe_ttm":null,"payout_pct":null}'
+
+_test 'given [negative equity, eg. after buybacks] should [print a null debt_to_equity]'
+prepare() { to_chart KO 250 260 1 250 >chart; }
+actual() {
+  signals chart quarterlyTotalDebt=50 quarterlyStockholdersEquity=-10 \
+    | jq -c '{debt_to_equity}'
+}
+_expect equal actual.stdout '{"debt_to_equity":null}'
+
+_test 'given [no reports, eg. a fund] should [print a null for each fundamental]'
+prepare() { to_chart SPY 250 260 1 250 >chart; }
+actual() {
+  signals chart | jq -c '[.pe_ttm, .pe_forward, .revenue_growth_pct,
+    .net_margin_pct, .debt_to_equity, .fcf_yield_pct, .payout_pct,
+    .reported_at] | unique'
+}
+_expect equal actual.stdout '[null]'

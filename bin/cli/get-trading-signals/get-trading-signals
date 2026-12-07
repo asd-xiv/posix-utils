@@ -3,18 +3,18 @@
 set -eu
 
 # NAME
-#   get-trading-signals - Print the price trend and the dividend yield of
-#   stocks
+#   get-trading-signals - Print the price trend, dividend yield and
+#   fundamentals of stocks
 #
 # SYNOPSIS
 #   get-trading-signals [symbol-or-isin...]
 #   ... | get-trading-signals
 #
 # DESCRIPTION
-#   Reads one year of daily prices and dividends per stock from Yahoo
-#   Finance. Prints one JSON object per stock, in one array: indented at a
-#   terminal, one line otherwise. With no positional, reads one symbol or
-#   ISIN per line from stdin.
+#   Reads one year of daily prices and dividends, and the reports of the
+#   last 5 quarters, per stock from Yahoo Finance. Prints one JSON object per
+#   stock, in one array: indented at a terminal, one line otherwise. With no
+#   positional, reads one symbol or ISIN per line from stdin.
 #
 #   An ISIN resolves to the symbol of today, so a stock renamed since you
 #   bought it still resolves, eg. NRZ is now RITM.
@@ -32,10 +32,33 @@ set -eu
 #     dividends_12m    The dividends per share of the last 12 months
 #     yield_pct        dividends_12m against the price, in %
 #
-#   A signal that needs more history than the stock has is null.
+#   The fundamentals come from the quarterly reports:
+#
+#     pe_ttm              The price against the diluted EPS of the last 4
+#                         quarters. null when that EPS is 0 or below
+#     pe_forward          Yahoo's forward P/E, from analyst estimates, at
+#                         its last daily value
+#     revenue_growth_pct  The revenue of the last quarter against the same
+#                         quarter a year before, in %
+#     net_margin_pct      The net income against the revenue of the last 4
+#                         quarters, in %
+#     debt_to_equity      The total debt against the equity of the last
+#                         quarter. null when the equity is 0 or below
+#     fcf_yield_pct       The free cash flow of the last 4 quarters against
+#                         the market value: the price times the diluted
+#                         shares of the last quarter, in %
+#     payout_pct          dividends_12m against the EPS of the last 4
+#                         quarters, in %
+#     reported_at         The end date of the last quarter
+#
+#   For a bank, free cash flow and debt mean little: fcf_yield_pct swings
+#   and debt_to_equity runs high. A fund has no reports.
+#
+#   A signal that needs more history than the stock has is null. So is a
+#   fundamental that needs a quarter Yahoo does not have.
 #
 #   Yahoo Finance has no official API, so it may refuse a call or change its
-#   answer. A symbol takes 1 call, an ISIN 2.
+#   answer. A symbol takes 2 calls, an ISIN 3.
 #
 # ARGUMENTS
 #   symbol-or-isin   A Yahoo symbol, eg. KO, or an ISIN, eg. US1912161007.
@@ -52,8 +75,9 @@ set -eu
 #   0   Done
 #   2   Invalid usage, eg. a positional that is neither a symbol nor an ISIN
 #   3   Could not run, eg. no curl or no network
-#   4   Yahoo refused a call, answered with no chart, or knows no stock for
-#       a positional. On an unknown stock, prints the others
+#   4   Yahoo refused a call, answered with no chart or no fundamentals, or
+#       knows no stock for a positional. On an unknown stock, prints the
+#       others
 #
 # SEE ALSO
 #   curl, jq, t212
@@ -136,7 +160,12 @@ while IFS= read -r _LINE; do
     continue
   fi
 
-  jq -c --arg input "$_LINE" -f "$_SCRIPT_DIR/get-trading-signals.d/to_signals.jq" \
+  _fetch_fundamentals "$_SYMBOL" "$_TEMP_DIR/fundamentals"
+
+  jq -c --arg input "$_LINE" \
+    --slurpfile fundamentals "$_TEMP_DIR/fundamentals" \
+    -L "$_SCRIPT_DIR/../../lib" \
+    -f "$_SCRIPT_DIR/get-trading-signals.d/to_signals.jq" \
     -- "$_TEMP_DIR/chart" >>"$_TEMP_DIR/signals" \
     || _fail 4 -v symbol "$_SYMBOL" "Yahoo answered with no chart"
 done <"$_INPUT_FILE"

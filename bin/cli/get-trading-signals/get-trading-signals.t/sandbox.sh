@@ -87,6 +87,24 @@ to_chart() {
     }' "$@"
 }
 
+# to_fundamentals [<type>=<value>,<value>...]...
+# Print a Yahoo fundamentals answer with one series per <type>. The last
+# value falls on the quarter that ends 2026-06-30, each value before it one
+# quarter earlier, at most 5. A value "-" leaves its quarter out. With no
+# <type>, prints the answer of a fund, which has no reports.
+to_fundamentals() {
+  jq -n -c --args '
+    ["2025-06-30", "2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30"] as $quarters
+    | {timeseries: {error: null, result: [$ARGS.positional[]
+        | split("=") as [$type, $list]
+        | ($list | split(",")) as $values
+        | {meta: {symbol: ["X"], type: [$type]},
+           ($type): [$values | to_entries[]
+             | select(.value != "-")
+             | {asOfDate: $quarters[5 - ($values | length) + .key],
+                reportedValue: {raw: (.value | tonumber)}}]}]}}' "$@"
+}
+
 # A search answer that resolves an ISIN to RITM
 # shellcheck disable=SC2034 # the test files read it
 _SEARCH_RITM='{"quotes":[{"symbol":"RITM","quoteType":"EQUITY"}]}'
