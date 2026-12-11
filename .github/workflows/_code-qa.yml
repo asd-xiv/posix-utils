@@ -19,7 +19,7 @@ jobs:
           - archlinux:latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Install dependencies
         env:
@@ -42,7 +42,7 @@ jobs:
           - archlinux:latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Install dependencies
         run: bin/cli/omnipack --refresh jq curl
