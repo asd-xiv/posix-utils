@@ -30,6 +30,8 @@ jobs:
     name: Release
     needs: [code-qa]
     runs-on: ubuntu-latest
+    # GitHub gives the job the environment's key only on main
+    environment: release
     permissions:
       contents: read
       id-token: write
@@ -45,7 +47,20 @@ jobs:
       - name: Setup node_modules
         uses: asd-xiv/github-actions/setup-node-modules@v1
 
+      # The ruleset of main blocks a push with github.token, and lets the app
+      # push the release commit. Create its token after the install, so no
+      # install script can access it
+      - name: Create the release token
+        id: release-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
       - name: Release
         uses: asd-xiv/github-actions/semantic-release@v1
         with:
-          github-token: ${{ secrets.GH_TOKEN }}
+          github-token: ${{ steps.release-token.outputs.token }}
