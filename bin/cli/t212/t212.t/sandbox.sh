@@ -93,8 +93,8 @@ db() { sqlite3 -batch data/t212/demo.db "$1"; }
 # and sql tests.
 # Page 1 points to page 2, page 2 is the last
 # shellcheck disable=SC2034 # the test files read them
-_PAGE_1='{"items":[{"reference":"c","type":"FEE","amount":-1,"currency":"USD","dateTime":"2026-01-03T00:00:00.000Z"},{"reference":"b","type":"DEPOSIT","amount":10,"currency":"USD","dateTime":"2026-01-02T00:00:00.000Z"}],"nextPagePath":"/api/v0/equity/history/transactions?limit=50&cursor=a&time=2026-01-01T00:00:00.000Z"}'
-_PAGE_2='{"items":[{"reference":"a","type":"DEPOSIT","amount":5,"currency":"USD","dateTime":"2026-01-01T00:00:00.000Z"}],"nextPagePath":null}'
+_PAGE_1='{"items":[{"reference":"c","type":"FEE","amount":-1,"currency":"USD","dateTime":"2026-01-03T00:00:00.000Z"},{"reference":"b","type":"DEPOSIT","amount":10.25,"currency":"USD","dateTime":"2026-01-02T00:00:00.000Z"}],"nextPagePath":"/api/v0/equity/history/transactions?limit=50&cursor=a&time=2026-01-01T00:00:00.000Z"}'
+_PAGE_2='{"items":[{"reference":"a","type":"DEPOSIT","amount":5.5,"currency":"USD","dateTime":"2026-01-01T00:00:00.000Z"}],"nextPagePath":null}'
 
 # use_fake_account
 # Set what _use_account sets, and _TEMP_DIR, for the demo account, so a

@@ -21,7 +21,7 @@ actual() {
   T212_API_KEY_DEMO="" "$T212" sql "SELECT reference, amount FROM transactions WHERE type = 'DEPOSIT' ORDER BY reference"
 }
 _expect equal actual.exit 0
-_expect equal actual.stdout '[{"reference":"a","amount":5},{"reference":"b","amount":10}]'
+_expect equal actual.stdout '[{"reference":"a","amount":5.5},{"reference":"b","amount":10.25}]'
 
 _describe "t212.d/sql :: sql :: edge"
 
