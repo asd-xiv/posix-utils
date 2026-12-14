@@ -25,15 +25,19 @@ def share_pct($value; $base):
 
 def to_day: strptime("%Y-%m-%d") | mktime / 86400;
 
-# The points of one series, oldest first: {asOfDate, reportedValue: {raw}}
+# The points of one series, oldest first: {asOfDate, value}. Yahoo sends the
+# values of a valuation series, eg. EQCGB_TTM, under reportedValue, and of the
+# others under restatedValue. A point with both takes the restated, corrected
+# value
 def series($type):
   [($fundamentals[0].timeseries.result // [])[]
     | select(.meta.type[0] == $type)
     | (.[$type] // [])[]
-    | select(. != null)]
+    | select(. != null)
+    | {asOfDate, value: (.restatedValue // .reportedValue).raw}]
   | sort_by(.asOfDate);
 
-def last_value($points): $points[-1].reportedValue.raw;
+def last_value($points): $points[-1].value;
 
 # The sum of the last 4 quarters. null when Yahoo misses one of them: the
 # first and the last of 4 quarters end about 273 days apart
@@ -41,7 +45,7 @@ def sum_ttm($points):
   $points[-4:] as $last
   | if ($last | length) == 4
       and (($last[3].asOfDate | to_day) - ($last[0].asOfDate | to_day)) <= 300
-    then $last | map(.reportedValue.raw) | add
+    then $last | map(.value) | add
     else null end;
 
 # The value of the quarter a year before the last one
@@ -50,8 +54,17 @@ def value_year_before($points):
   else ($points[-1].asOfDate | to_day) as $last_day
     | [$points[]
         | select(($last_day - (.asOfDate | to_day)) | . >= 330 and . <= 400)
-      ][0].reportedValue.raw
+      ][0].value
   end;
+
+# The free cash flow of each quarter: the points of $operating, the operating
+# cash flow, minus the points of $capex, the capital expenditure, of the same
+# quarter. As Yahoo did, a quarter without capital expenditure, eg. a bank's,
+# counts it as 0
+def free_cash_flow($operating; $capex):
+  $operating
+  | map(.asOfDate as $day
+      | .value -= ([$capex[] | select(.asOfDate == $day) | .value][0] // 0));
 
 .chart.result[0] as $result
 | ($result.indicators.quote[0].close | map(select(. != null))) as $closes
@@ -60,12 +73,12 @@ def value_year_before($points):
 | mean_of_last($closes; 50) as $ma_50
 | mean_of_last($closes; 200) as $ma_200
 | ([($result.events.dividends // {})[] | .amount] | add // 0) as $dividends
-| sum_ttm(series("quarterlyDilutedEPS")) as $eps_ttm
-| series("quarterlyTotalRevenue") as $revenue
-| series("quarterlyTotalDebt") as $debt
-| series("quarterlyStockholdersEquity") as $equity
+| sum_ttm(series("EQ4P8_3M")) as $eps_ttm
+| series("EQ2CG_3M") as $revenue
+| series("EQRIO_3M") as $debt
+| series("EQTCA_3M") as $equity
 | (if $price == null then null
-   else last_value(series("quarterlyDilutedAverageShares")) as $shares
+   else last_value(series("EQAFC_3M")) as $shares
    | if $shares == null then null else $shares * $price end end) as $market_value
 | {
     input: $input,
@@ -87,9 +100,9 @@ def value_year_before($points):
     # A P/E and a payout of a loss mean nothing
     pe_ttm: (if $price == null or $eps_ttm == null or $eps_ttm <= 0 then null
              else $price / $eps_ttm | round_to(2) end),
-    pe_forward: (last_value(series("trailingForwardPeRatio")) | round_to(2)),
+    pe_forward: (last_value(series("EQCGB_TTM")) | round_to(2)),
     revenue_growth_pct: pct(last_value($revenue); value_year_before($revenue)),
-    net_margin_pct: share_pct(sum_ttm(series("quarterlyNetIncome")); sum_ttm($revenue)),
+    net_margin_pct: share_pct(sum_ttm(series("EQ7WE_3M")); sum_ttm($revenue)),
     # Debt and equity of the same quarter. A ratio to negative equity means
     # nothing
     debt_to_equity: (if $debt[-1].asOfDate != $equity[-1].asOfDate
@@ -97,7 +110,9 @@ def value_year_before($points):
                        or last_value($equity) == null
                        or last_value($equity) <= 0 then null
                      else last_value($debt) / last_value($equity) | round_to(2) end),
-    fcf_yield_pct: share_pct(sum_ttm(series("quarterlyFreeCashFlow")); $market_value),
+    fcf_yield_pct: share_pct(
+      sum_ttm(free_cash_flow(series("EQ9RO_3M"); series("EQUZ0_3M")));
+      $market_value),
     payout_pct: share_pct($dividends; $eps_ttm),
     reported_at: $revenue[-1].asOfDate
   }

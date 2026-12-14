@@ -87,22 +87,31 @@ to_chart() {
     }' "$@"
 }
 
+# The types of to_signals.jq whose values Yahoo sends under reportedValue. It
+# sends the values of every other type under restatedValue
+_REPORTED_TYPES='["EQCGB_TTM"]'
+
 # to_fundamentals [<type>=<value>,<value>...]...
 # Print a Yahoo fundamentals answer with one series per <type>. The last
 # value falls on the quarter that ends 2026-06-30, each value before it one
 # quarter earlier, at most 5. A value "-" leaves its quarter out. With no
 # <type>, prints the answer of a fund, which has no reports.
+#
+# As Yahoo does, puts each value of a <type> in _REPORTED_TYPES under
+# reportedValue, and of every other <type> under restatedValue.
 to_fundamentals() {
-  jq -n -c --args '
+  jq -n -c --argjson reported_types "$_REPORTED_TYPES" --args '
     ["2025-06-30", "2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30"] as $quarters
     | {timeseries: {error: null, result: [$ARGS.positional[]
         | split("=") as [$type, $list]
         | ($list | split(",")) as $values
+        | (if $type | IN($reported_types[]) then "reportedValue"
+           else "restatedValue" end) as $field
         | {meta: {symbol: ["X"], type: [$type]},
            ($type): [$values | to_entries[]
              | select(.value != "-")
              | {asOfDate: $quarters[5 - ($values | length) + .key],
-                reportedValue: {raw: (.value | tonumber)}}]}]}}' "$@"
+                ($field): {raw: (.value | tonumber)}}]}]}}' "$@"
 }
 
 # A search answer that resolves an ISIN to RITM

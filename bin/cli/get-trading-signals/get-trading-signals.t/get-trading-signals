@@ -13,7 +13,7 @@ before_each() { build_sandbox; }
 _test 'given [a symbol] should [call its chart, then its fundamentals, and print its signals]'
 prepare() {
   add_answer 1 200 "$(to_chart KO 250 260 1 250)"
-  add_answer 2 200 "$(to_fundamentals quarterlyDilutedEPS=25,25,25,25)"
+  add_answer 2 200 "$(to_fundamentals EQ4P8_3M=25,25,25,25)"
 }
 actual() {
   "$SIGNALS" KO | jq -c 'map({input, symbol, pe_ttm})'

@@ -116,8 +116,20 @@ _fetch_fundamentals() {
   # Yahoo answers empty series without a period, or with a period that ends
   # in the future. 2 years cover the 5 quarters it keeps
   ff_now=$(jq -n 'now | floor')
+  # Since December 2026, Yahoo answers some of its readable series names
+  # empty. Ask for each series by the code Yahoo's own pages ask for, plus the
+  # period: _3M a quarter, _TTM the last 12 months
+  #   EQ4P8_3M    diluted EPS
+  #   EQ2CG_3M    total revenue
+  #   EQ7WE_3M    net income
+  #   EQ9RO_3M    operating cash flow
+  #   EQUZ0_3M    capital expenditure
+  #   EQAFC_3M    diluted average shares
+  #   EQRIO_3M    total debt
+  #   EQTCA_3M    stockholders' equity
+  #   EQCGB_TTM   forward P/E
   ff_http_status=$(_call_yahoo \
-    "https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/$1?type=quarterlyDilutedEPS,quarterlyTotalRevenue,quarterlyNetIncome,quarterlyFreeCashFlow,quarterlyDilutedAverageShares,quarterlyTotalDebt,quarterlyStockholdersEquity,trailingForwardPeRatio&period1=$((ff_now - 2 * 366 * 86400))&period2=$ff_now" \
+    "https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/$1?type=EQ4P8_3M,EQ2CG_3M,EQ7WE_3M,EQ9RO_3M,EQUZ0_3M,EQAFC_3M,EQRIO_3M,EQTCA_3M,EQCGB_TTM&period1=$((ff_now - 2 * 366 * 86400))&period2=$ff_now" \
     "$2")
 
   if [ "$ff_http_status" != "200" ]; then

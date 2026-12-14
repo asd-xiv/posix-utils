@@ -9,7 +9,7 @@
 #   Yahoo has no official API, so this file is the first to fail when Yahoo
 #   changes its answer.
 #
-#   Makes 6 calls. Skips itself in CI, where Yahoo often refuses a runner.
+#   Makes 7 calls. Skips itself in CI, where Yahoo often refuses a runner.
 
 # shellcheck disable=SC2329 # the harness calls before_each, prepare and actual
 SCRIPT_DIR=$(dirname "$(realpath "$0")")
@@ -17,6 +17,7 @@ SCRIPT_DIR=$(dirname "$(realpath "$0")")
 . "$SCRIPT_DIR/../../../lib/log.sh"
 # shellcheck source=../get-trading-signals.d/lib.sh
 . "$SCRIPT_DIR/../get-trading-signals.d/lib.sh"
+. "$SCRIPT_DIR/sandbox.sh"
 
 [ -z "${CI:-}" ] || _skip_all "Yahoo often refuses a request from CI"
 command -v curl >/dev/null 2>&1 || _skip_all "curl is not installed"
@@ -48,10 +49,21 @@ true'
 _test 'given [the fundamentals of KO] should [answer each series to_signals.jq reads, with dates and numbers]'
 actual() {
   _fetch_fundamentals KO body
-  jq '[.timeseries.result[] | .meta.type[0] as $type | .[$type] // []
+  jq --argjson reported_types "$_REPORTED_TYPES" '[.timeseries.result[]
+    | .meta.type[0] as $type | .[$type] // []
     | length > 0 and all(.[]; (.asOfDate | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
-      and (.reportedValue.raw | type == "number"))]
-    | length == 8 and all' body
+      and (if $type | IN($reported_types[]) then .reportedValue
+           else .restatedValue end | .raw | type == "number"))]
+    | length == 9 and all' body
+}
+_expect equal actual.stdout 'true'
+
+# to_signals.jq subtracts the capital expenditure from the operating cash flow
+_test 'given [the fundamentals of KO] should [answer a capital expenditure above 0]'
+actual() {
+  _fetch_fundamentals KO body
+  jq '[.timeseries.result[] | .EQUZ0_3M // empty | .[].restatedValue.raw]
+    | length > 0 and all(. > 0)' body
 }
 _expect equal actual.stdout 'true'
 
