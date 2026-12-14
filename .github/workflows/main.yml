@@ -10,7 +10,6 @@ permissions:
 
 jobs:
   detect-secrets:
-    name: Detect Secrets
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -21,13 +20,23 @@ jobs:
       - name: Detect secrets
         uses: asd-xiv/github-actions/detect-secrets@v1
 
+  audit-dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup node_modules
+        uses: asd-xiv/github-actions/setup-node-modules@v1
+
+      - name: Audit dependencies
+        uses: asd-xiv/github-actions/audit-dependencies@v1
+
   code-qa:
-    name: Code QA
-    needs: [detect-secrets]
+    needs: [detect-secrets, audit-dependencies]
     uses: ./.github/workflows/_code-qa.yml
 
   release:
-    name: Release
     needs: [code-qa]
     runs-on: ubuntu-latest
     # GitHub gives the job the environment's key only on main

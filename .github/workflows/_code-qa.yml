@@ -1,4 +1,3 @@
-name: Code QA
 on:
   workflow_call:
 
@@ -7,7 +6,6 @@ permissions:
 
 jobs:
   lint:
-    name: Lint (${{ matrix.image }})
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     strategy:
@@ -30,7 +28,6 @@ jobs:
         run: tools/verify ./bin ./tools
 
   unit-test:
-    name: Unit Test (${{ matrix.image }})
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     strategy:
