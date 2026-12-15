@@ -39,26 +39,30 @@ jobs:
   release:
     needs: [code-qa]
     runs-on: ubuntu-latest
-    # GitHub gives the job the environment's key only on main
-    environment: release
+    environment: release # contains only RELEASE_APP_* vars
     permissions:
       contents: read
-      id-token: write
+      id-token: write # trade github's ID token for a npm OIDC publish token
+    concurrency:
+      group: release # make `release` sequential, first come first served
+      cancel-in-progress: false # don't interrupt mid release
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          # Keep the token off the disk, where an install script could read it.
-          # semantic-release pushes with its github-token
+          # Else git pushes with the job's read-only token in place of the
+          # release app's, and GitHub answers 403
           persist-credentials: false
 
       - name: Setup node_modules
         uses: asd-xiv/github-actions/setup-node-modules@v1
 
-      # The ruleset of main blocks a push with github.token, and lets the app
-      # push the release commit. Create its token after the install, so no
-      # install script can access it
+      # - Keep step after `npm i` to reduce the token's exposure in
+      #   `post-install` scripts
+      # - Generate 1h release token via custom GitHub App since plain job tokens
+      #   cant bypass the ruleset which allows only admins to push on the
+      #   default branch
       - name: Create the release token
         id: release-token
         uses: actions/create-github-app-token@v3
